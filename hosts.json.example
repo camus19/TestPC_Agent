@@ -1,0 +1,9 @@
+{
+  "default_host": "my-test-pc",
+  "hosts": {
+    "my-test-pc": {
+      "host": "192.168.100.2",
+      "user": "eunji"
+    }
+  }
+}

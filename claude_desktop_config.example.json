@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "nvme-test-agent": {
+      "command": "nvme-mcp",
+      "env": {
+        "NVME_MCP_HOSTS_FILE": "C:/Users/<your-username>/nvme_mcp/hosts.json",
+        "NVME_MCP_SSH_KEY": "~/.ssh/id_nvme"
+      }
+    }
+  }
+}

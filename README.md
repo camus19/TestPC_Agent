@@ -1,0 +1,164 @@
+# NVMe MCP Server
+
+AI Client(Claude Desktop / Narrans Web)에서 자연어로 NVMe 명령을 요청하면,
+SSH를 통해 Linux Test PC에서 실행하고 결과를 반환하는 MCP 서버입니다.
+
+## 아키텍처
+
+```
+Windows OA PC                          Linux Test PC
+┌────────────────────────────────┐      ┌──────────────────────┐
+│  Claude Desktop / Narrans Web  │      │                      │
+│       │ MCP (stdio/HTTP)       │      │  sshd                │
+│       ▼                        │      │                      │
+│  nvme-mcp server  ──SSH──────────────▶│  nvme-cli / fio      │
+│                   ◀──결과────────────│       │               │
+└────────────────────────────────┘      │      SSD             │
+                                        └──────────────────────┘
+```
+
+## 필수 조건
+
+- **Windows OA PC**: Python 3.10+, OpenSSH (Windows 10+ 기본 포함)
+- **Linux Test PC**: sshd 실행 중 (추가 소프트웨어 설치 불필요)
+- 두 PC 간 네트워크 연결 (랜선 직결 또는 같은 네트워크)
+
+## 설치
+
+```bash
+# 개발 모드 설치
+pip install -e .
+
+# 또는 의존성만 설치
+pip install -r requirements.txt
+```
+
+## 설정
+
+### 1. SSH 키 생성 및 등록
+
+```powershell
+# Windows PowerShell
+ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\id_nvme
+ssh-copy-id -i $env:USERPROFILE\.ssh\id_nvme.pub 유저명@192.168.100.2
+
+# 접속 확인
+ssh -i ~/.ssh/id_nvme 유저명@192.168.100.2 "nvme list"
+```
+
+### 2. 네트워크 (랜선 직결)
+
+```
+Windows OA PC:  192.168.100.1/24
+Linux Test PC:  192.168.100.2/24
+```
+
+**Ubuntu:**
+```bash
+sudo ip addr add 192.168.100.2/24 dev eth0
+sudo ip link set eth0 up
+sudo systemctl enable --now sshd
+```
+
+**CentOS:**
+```bash
+sudo nmcli con mod eth0 ipv4.addresses 192.168.100.2/24
+sudo nmcli con mod eth0 ipv4.method manual
+sudo nmcli con up eth0
+sudo systemctl enable --now sshd
+```
+
+### 3. hosts.json 설정
+
+```bash
+cp hosts.json.example hosts.json
+# hosts.json을 편집하여 Linux PC 정보 입력
+```
+
+```json
+{
+  "default_host": "my-test-pc",
+  "hosts": {
+    "my-test-pc": {"host": "192.168.100.2", "user": "eunji"},
+    "bob-centos": {"host": "192.168.100.5", "user": "bob"}
+  }
+}
+```
+
+## 실행
+
+### stdio 모드 (Claude Desktop)
+
+```bash
+nvme-mcp
+# 또는
+python -m nvme_mcp
+```
+
+### HTTP 모드 (Narrans Bridge)
+
+```bash
+nvme-mcp --transport http --port 8090
+```
+
+### Claude Desktop 연동
+
+`%APPDATA%\Claude\claude_desktop_config.json`에 추가:
+
+```json
+{
+  "mcpServers": {
+    "nvme-test-agent": {
+      "command": "nvme-mcp",
+      "env": {
+        "NVME_MCP_HOSTS_FILE": "C:/Users/eunji/nvme_mcp/hosts.json"
+      }
+    }
+  }
+}
+```
+
+## 환경변수
+
+| 변수 | 기본값 | 설명 |
+|------|--------|------|
+| `NVME_MCP_SSH_KEY` | `~/.ssh/id_nvme` | SSH 개인키 경로 |
+| `NVME_MCP_HOSTS_FILE` | `./hosts.json` (exe 옆) | 호스트 설정 파일 경로 |
+| `NVME_MCP_DOWNLOAD_DIR` | `~/nvme_mcp_downloads` | 파일 다운로드 디렉토리 |
+
+## MCP 툴
+
+### `nvme_list_devices(target?)`
+NVMe 장치 목록 반환. 다른 툴 사용 전 먼저 실행하여 device 경로 확인.
+
+### `nvme_exec(args, target?, timeout=30)`
+`nvme {args}` 실행. LLM이 서브커맨드와 옵션을 조합.
+
+### `shell_exec(command, target?, timeout=30, background=False)`
+임의 shell 명령 실행. `background=True`로 장시간 작업(fio 등) 지원.
+
+### `file_read(path, target?, offset=0, limit=200)`
+원격 파일 읽기. offset/limit으로 대용량 파일 페이지네이션.
+
+### `file_transfer(remote_path, target?)`
+SCP로 원격 파일 다운로드. 로컬 저장 경로 반환.
+
+## 사용 예시
+
+| 요청 | 툴 호출 |
+|------|---------|
+| "SSD 인식 확인해줘" | `nvme_list_devices()` |
+| "FW 버전 알려줘" | `nvme_exec("id-ctrl /dev/nvme0")` |
+| "fio 성능 측정해줘" | `shell_exec("fio ...", background=True)` → `file_read(output)` |
+| "dmesg에서 에러 찾아줘" | `shell_exec("dmesg \| grep -i nvme")` |
+| "결과 파일 받아줘" | `file_transfer("/tmp/result.json")` |
+
+## PyInstaller 빌드 (사이드카 배포)
+
+```bash
+pip install -e ".[dev]"
+pyinstaller build.spec
+# → dist/nvme-mcp.exe
+```
+
+번들 배포 시 `hosts.json`을 exe와 같은 폴더에 배치하면 자동으로 인식됩니다.
