@@ -5,7 +5,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
-from nvme_mcp.ssh_client import ssh_exec, scp_download, format_result, SSHResult
+from nvme_mcp.ssh_client import ssh_exec, scp_download, scp_upload, format_result, SSHResult
 
 
 @pytest.fixture(autouse=True)
@@ -105,6 +105,33 @@ class TestScpDownload:
         r = scp_download("/tmp/big.bin", "/local/big.bin")
         assert r.ok is False
         assert "SCP timed out" in r.stderr
+
+
+class TestScpUpload:
+    @patch("nvme_mcp.ssh_client.subprocess.run")
+    def test_success(self, mock_run):
+        mock_run.return_value = MagicMock(stdout="", stderr="", returncode=0)
+        r = scp_upload("/local/fw.bin", "/tmp/fw.bin")
+        assert r.ok is True
+
+        cmd = mock_run.call_args[0][0]
+        assert cmd[0] == "scp"
+        assert "/local/fw.bin" in cmd
+        assert "testuser@192.168.1.100:/tmp/fw.bin" in cmd
+
+    @patch("nvme_mcp.ssh_client.subprocess.run")
+    def test_timeout(self, mock_run):
+        mock_run.side_effect = subprocess.TimeoutExpired(cmd="scp", timeout=60)
+        r = scp_upload("/local/big.bin", "/tmp/big.bin")
+        assert r.ok is False
+        assert "SCP upload timed out" in r.stderr
+
+    @patch("nvme_mcp.ssh_client.subprocess.run")
+    def test_scp_not_found(self, mock_run):
+        mock_run.side_effect = FileNotFoundError()
+        r = scp_upload("/local/fw.bin", "/tmp/fw.bin")
+        assert r.ok is False
+        assert "scp command not found" in r.stderr
 
 
 class TestFormatResult:

@@ -12,6 +12,7 @@ from nvme_mcp.server import (
     shell_exec,
     file_read,
     file_transfer,
+    file_upload,
 )
 
 
@@ -195,3 +196,37 @@ class TestFileTransfer:
         mock_scp.return_value = _err(stderr="permission denied")
         result = file_transfer("/tmp/secret.bin")
         assert "ERROR" in result
+
+
+class TestFileUpload:
+    @patch("nvme_mcp.server.scp_upload")
+    @patch("nvme_mcp.server.os.path.getsize", return_value=1048576)
+    @patch("nvme_mcp.server.os.path.isfile", return_value=True)
+    def test_success(self, mock_isfile, mock_size, mock_scp):
+        mock_scp.return_value = _ok()
+        result = file_upload("/local/fw.bin", "/tmp/fw.bin")
+        assert "Uploaded" in result
+        assert "1048576 bytes" in result
+        assert "/tmp/fw.bin" in result
+        mock_scp.assert_called_once_with("/local/fw.bin", "/tmp/fw.bin", target=None)
+
+    @patch("nvme_mcp.server.os.path.isfile", return_value=False)
+    def test_local_file_not_found(self, mock_isfile):
+        result = file_upload("/local/missing.bin", "/tmp/fw.bin")
+        assert "ERROR" in result
+        assert "not found" in result
+
+    @patch("nvme_mcp.server.scp_upload")
+    @patch("nvme_mcp.server.os.path.isfile", return_value=True)
+    def test_scp_failure(self, mock_isfile, mock_scp):
+        mock_scp.return_value = _err(stderr="permission denied")
+        result = file_upload("/local/fw.bin", "/tmp/fw.bin")
+        assert "ERROR" in result
+
+    @patch("nvme_mcp.server.scp_upload")
+    @patch("nvme_mcp.server.os.path.getsize", return_value=512)
+    @patch("nvme_mcp.server.os.path.isfile", return_value=True)
+    def test_passes_target(self, mock_isfile, mock_size, mock_scp):
+        mock_scp.return_value = _ok()
+        file_upload("/local/fw.bin", "/tmp/fw.bin", target="backup-pc")
+        mock_scp.assert_called_once_with("/local/fw.bin", "/tmp/fw.bin", target="backup-pc")

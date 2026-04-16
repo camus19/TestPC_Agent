@@ -135,6 +135,62 @@ def scp_download(
         )
 
 
+def scp_upload(
+    local_path: str,
+    remote_path: str,
+    target: str | None = None,
+    timeout: int = 60,
+) -> SSHResult:
+    """Upload a file from the local machine to the remote Linux PC via SCP.
+
+    Args:
+        local_path: Local source file path.
+        remote_path: Absolute destination path on the remote host.
+        target: Host alias from hosts.json. Uses default if None.
+        timeout: Seconds before the local subprocess is killed.
+
+    Returns:
+        SSHResult with ok=True on success.
+    """
+    _, cfg = get_host_config(target)
+    key_path = get_ssh_key_path()
+
+    scp_cmd = [
+        "scp",
+        *_build_ssh_options(key_path),
+        local_path,
+        f"{cfg['user']}@{cfg['host']}:{remote_path}",
+    ]
+
+    try:
+        result = subprocess.run(
+            scp_cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        return SSHResult(
+            stdout=result.stdout,
+            stderr=result.stderr,
+            returncode=result.returncode,
+            ok=result.returncode == 0,
+        )
+    except subprocess.TimeoutExpired:
+        return SSHResult(
+            stdout="",
+            stderr=f"SCP upload timed out after {timeout}s",
+            returncode=-1,
+            ok=False,
+        )
+    except FileNotFoundError:
+        return SSHResult(
+            stdout="",
+            stderr="scp command not found. Is OpenSSH installed?",
+            returncode=-1,
+            ok=False,
+        )
+
+
 def format_result(r: SSHResult) -> str:
     """Format SSH result into an LLM-friendly string."""
     out = r.stdout.strip()

@@ -143,12 +143,24 @@ NVMe 장치 목록 반환. 다른 툴 사용 전 먼저 실행하여 device 경�
 ### `file_transfer(remote_path, target?)`
 SCP로 원격 파일 다운로드. 로컬 저장 경로 반환.
 
+### `file_upload(local_path, remote_path, target?)`
+SCP로 로컬 파일을 Linux PC에 업로드. FW 바이너리, 스크립트, fio job 파일 전송용.
+
+## MCP Prompts (워크플로우 가이드)
+
+| Prompt | 설명 |
+|--------|------|
+| `fw_update` | SSD 펌웨어 업데이트 절차 (업로드 → 다운로드 → 활성화 → 확인) |
+| `fio_benchmark` | fio 성능 벤치마크 절차 (백그라운드 실행 → 결과 읽기) |
+| `health_check` | SSD 상태 점검 절차 (SMART, 에러로그, dmesg 등) |
+
 ## 사용 예시
 
 | 요청 | 툴 호출 |
 |------|---------|
 | "SSD 인식 확인해줘" | `nvme_list_devices()` |
 | "FW 버전 알려줘" | `nvme_exec("id-ctrl /dev/nvme0")` |
+| "FW 업데이트해줘" | `file_upload("C:/fw/fw.bin", "/tmp/fw.bin")` → `nvme_exec("fw-download ...")` → `nvme_exec("fw-activate ...")` |
 | "fio 성능 측정해줘" | `shell_exec("fio ...", background=True)` → `file_read(output)` |
 | "dmesg에서 에러 찾아줘" | `shell_exec("dmesg \| grep -i nvme")` |
 | "결과 파일 받아줘" | `file_transfer("/tmp/result.json")` |

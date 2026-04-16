@@ -8,7 +8,7 @@ import uuid
 
 from fastmcp import FastMCP
 
-from nvme_mcp.ssh_client import ssh_exec, scp_download, format_result
+from nvme_mcp.ssh_client import ssh_exec, scp_download, scp_upload, format_result
 from nvme_mcp.config import get_download_dir
 
 mcp = FastMCP("nvme-test-agent")
@@ -193,6 +193,128 @@ def file_transfer(remote_path: str, target: str | None = None) -> str:
         return format_result(r)
 
     return f"Downloaded to: {local_path}"
+
+
+# ── Tool 6: File upload (SCP upload) ───────────────────────────────────
+
+@mcp.tool()
+def file_upload(local_path: str, remote_path: str, target: str | None = None) -> str:
+    """Upload a file from the local machine to the Linux Test PC via SCP.
+
+    Use this to transfer firmware binaries, test scripts, fio job files,
+    or data files to the Linux PC before executing commands on them.
+
+    Args:
+        local_path: Local file path (e.g. 'C:/fw/build/fw_v2.3.bin').
+        remote_path: Destination path on the remote host (e.g. '/tmp/fw.bin').
+        target: Host alias from hosts.json. Uses default if omitted.
+
+    Examples:
+        file_upload("C:/fw/fw_v2.3.bin", "/tmp/fw.bin")
+        file_upload("C:/scripts/test.sh", "/tmp/test.sh")
+        file_upload("C:/fio_jobs/randread.fio", "/tmp/randread.fio")
+    """
+    if not os.path.isfile(local_path):
+        return f"[ERROR] Local file not found: {local_path}"
+
+    r = scp_upload(local_path, remote_path, target=target)
+    if not r.ok:
+        return format_result(r)
+
+    size = os.path.getsize(local_path)
+    return f"Uploaded {local_path} ({size} bytes) → {remote_path}"
+
+
+# ── Prompts: workflow templates ────────────────────────────────────────
+
+@mcp.prompt()
+def fw_update() -> str:
+    """SSD 펌웨어 업데이트 워크플로우 가이드."""
+    return """\
+SSD 펌웨어 업데이트 절차:
+
+1. 장치 확인
+   → nvme_list_devices()
+
+2. 현재 FW 버전 확인
+   → nvme_exec("id-ctrl /dev/nvmeX") 에서 Firmware Revision 확인
+
+3. FW 바이너리 업로드 (Windows → Linux)
+   → file_upload("C:/fw/build/fw.bin", "/tmp/fw.bin")
+
+4. FW 다운로드 (SSD에 기록)
+   → nvme_exec("fw-download /dev/nvmeX --fw=/tmp/fw.bin")
+
+5. FW 활성화
+   → nvme_exec("fw-activate /dev/nvmeX --action=1")
+   (action: 0=즉시교체, 1=다음리셋시, 2=즉시교체+리셋)
+
+6. 업데이트 확인
+   → nvme_exec("id-ctrl /dev/nvmeX") 에서 새 FW 버전 확인
+   → nvme_exec("fw-log /dev/nvmeX") 로 FW 슬롯 확인
+"""
+
+
+@mcp.prompt()
+def fio_benchmark() -> str:
+    """fio 성능 벤치마크 워크플로우 가이드."""
+    return """\
+fio 성능 벤치마크 절차:
+
+1. 장치 확인
+   → nvme_list_devices()
+
+2. 벤치마크 실행 (백그라운드)
+   → shell_exec("fio --name=test --ioengine=libaio --direct=1 \\
+       --rw=randread --bs=4k --numjobs=4 --iodepth=32 \\
+       --size=1G --runtime=60 --time_based \\
+       --output-format=json --output=/tmp/fio_result.json \\
+       /dev/nvme0n1", background=True)
+
+3. 진행 상태 확인
+   → shell_exec("kill -0 <PID> 2>/dev/null && echo running || echo done")
+
+4. 결과 읽기
+   → file_read("/tmp/fio_result.json")
+
+5. 결과 다운로드 (선택)
+   → file_transfer("/tmp/fio_result.json")
+
+일반적인 fio 옵션:
+  --rw: randread, randwrite, randrw, read, write
+  --bs: 4k, 8k, 16k, 128k, 1m
+  --iodepth: 1, 16, 32, 64, 128
+  --numjobs: 1, 4, 8
+"""
+
+
+@mcp.prompt()
+def health_check() -> str:
+    """SSD 상태 점검 워크플로우 가이드."""
+    return """\
+SSD 상태 점검 절차:
+
+1. 장치 확인
+   → nvme_list_devices()
+
+2. 컨트롤러 정보 (FW 버전, 모델 등)
+   → nvme_exec("id-ctrl /dev/nvmeX")
+
+3. SMART 로그 (온도, 수명, 에러 횟수)
+   → nvme_exec("smart-log /dev/nvmeX")
+
+4. 에러 로그
+   → nvme_exec("error-log /dev/nvmeX")
+
+5. FW 슬롯 정보
+   → nvme_exec("fw-log /dev/nvmeX")
+
+6. 커널 로그에서 NVMe 관련 메시지 확인
+   → shell_exec("dmesg | grep -i nvme | tail -30")
+
+7. 디스크 정보
+   → shell_exec("lsblk -d -o NAME,SIZE,MODEL,SERIAL,STATE")
+"""
 
 
 # ── Entry point ─────────────────────────────────────────────────────────
