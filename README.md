@@ -46,7 +46,25 @@ ssh-copy-id -i $env:USERPROFILE\.ssh\id_nvme.pub 유저명@192.168.100.2
 ssh -i ~/.ssh/id_nvme 유저명@192.168.100.2 "nvme list"
 ```
 
-### 2. 네트워크 (랜선 직결)
+### 2. 네트워크 연결
+
+SSH로 접속 가능한 모든 Linux PC를 대상으로 할 수 있습니다. 다음 조건만 충족하면 됩니다:
+
+- Windows OA PC → Linux PC 네트워크 도달 가능 (`ping` 성공)
+- Linux PC에 sshd 실행 중
+- 22번 포트 방화벽 허용
+- SSH 키 등록 완료
+
+**지원 시나리오:**
+
+| 유형 | host 예시 | 사용 사례 |
+|------|-----------|-----------|
+| 랜선 직결 | `192.168.100.2` | 1:1 연결, 독립 네트워크 |
+| 내부망 | `10.20.30.100` | 사내 네트워크 공유 PC |
+| 호스트네임 | `testpc.lab.com` | DNS 등록된 랩 PC |
+| 공인 IP / VPN | `203.0.113.5` | 원격지 테스트 PC |
+
+**랜선 직결 시 네트워크 설정:**
 
 ```
 Windows OA PC:  192.168.100.1/24
@@ -68,6 +86,8 @@ sudo nmcli con up eth0
 sudo systemctl enable --now sshd
 ```
 
+> 내부망/원격 PC는 이미 네트워크가 구성되어 있을 테니 sshd 활성화만 확인하면 됩니다.
+
 ### 3. hosts.json 설정
 
 ```bash
@@ -75,15 +95,23 @@ cp hosts.json.example hosts.json
 # hosts.json을 편집하여 Linux PC 정보 입력
 ```
 
+여러 PC를 관리할 수 있습니다. `target` 파라미터로 선택, 생략 시 `default_host` 사용.
+
 ```json
 {
-  "default_host": "my-test-pc",
+  "default_host": "dev-pc",
   "hosts": {
-    "my-test-pc": {"host": "192.168.100.2", "user": "eunji"},
-    "bob-centos": {"host": "192.168.100.5", "user": "bob"}
+    "dev-pc":    {"host": "10.20.30.100",    "user": "eunji"},
+    "qa-pc":     {"host": "10.20.30.101",    "user": "qa"},
+    "perf-pc":   {"host": "testpc.lab.com",  "user": "perf"},
+    "direct-pc": {"host": "192.168.100.2",   "user": "eunji"}
   }
 }
 ```
+
+자연어로 특정 PC 지정:
+- "qa-pc에서 SSD 인식 확인해줘" → `nvme_list_devices(target="qa-pc")`
+- "perf-pc에서 fio 돌려줘" → `shell_exec("fio ...", target="perf-pc", background=True)`
 
 ## 실행
 

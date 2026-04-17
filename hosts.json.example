@@ -1,9 +1,9 @@
 {
-  "default_host": "my-test-pc",
+  "default_host": "dev-pc",
   "hosts": {
-    "my-test-pc": {
-      "host": "192.168.100.2",
-      "user": "eunji"
-    }
+    "dev-pc":    {"host": "10.20.30.100",    "user": "eunji"},
+    "qa-pc":     {"host": "10.20.30.101",    "user": "qa"},
+    "perf-pc":   {"host": "testpc.lab.com",  "user": "perf"},
+    "direct-pc": {"host": "192.168.100.2",   "user": "eunji"}
   }
 }
